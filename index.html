@@ -1,0 +1,1852 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KathaAI — Zero-API-Key Audiobook &amp; Comic Studio</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #0b0f19;
+      color: #f1f5f9;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .glass {
+      background: rgba(17, 24, 39, 0.84);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(148, 163, 184, 0.12);
+    }
+    .glass-light {
+      background: rgba(30, 41, 59, 0.55);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+    }
+    .comic-sfx-card {
+      background: linear-gradient(135deg, rgba(245, 158, 11, 0.16), rgba(239, 68, 68, 0.14));
+      border: 1px dashed rgba(251, 191, 36, 0.5);
+    }
+    .thought-bubble-card {
+      border-style: dotted !important;
+    }
+    .wave-bar {
+      width: 3px;
+      border-radius: 9999px;
+      background: #f59e0b;
+      transition: height 0.15s ease;
+    }
+    @keyframes wavePulse {
+      0%, 100% { height: 6px; }
+      50% { height: 22px; }
+    }
+    .playing .wave-bar:nth-child(1) { animation: wavePulse 0.7s infinite 0.0s; }
+    .playing .wave-bar:nth-child(2) { animation: wavePulse 0.6s infinite 0.15s; }
+    .playing .wave-bar:nth-child(3) { animation: wavePulse 0.8s infinite 0.3s; }
+    .playing .wave-bar:nth-child(4) { animation: wavePulse 0.65s infinite 0.1s; }
+    .playing .wave-bar:nth-child(5) { animation: wavePulse 0.75s infinite 0.25s; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0b0f19; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 999px; }
+    input[type="range"] {
+      accent-color: #f59e0b;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col overflow-x-hidden pb-40">
+
+  <!-- Top Header -->
+  <header class="sticky top-0 z-30 glass border-b border-slate-800/80">
+    <div class="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-500 to-orange-600 flex items-center justify-center shadow-lg shadow-amber-500/20 shrink-0">
+          <i data-lucide="headphones" class="w-5 h-5 text-white"></i>
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h1 class="text-base sm:text-lg font-bold tracking-tight text-white truncate">KathaAI Studio</h1>
+            <span class="hidden sm:inline-block text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Human AI Voices</span>
+          </div>
+          <p class="text-[11px] text-slate-400 truncate">100% Free Multi-Voice Audiobook &amp; Comic Reader</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <select id="ambienceSelect" aria-label="Background Ambience" class="bg-slate-800/90 border border-slate-700 text-[11px] sm:text-xs font-medium text-amber-300 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-amber-500/50">
+          <option value="off">BG: Off</option>
+          <option value="rain">BG: Rain</option>
+          <option value="suspense">BG: Suspense</option>
+        </select>
+        <select id="outputLangSelect" aria-label="OCR & Voice Language" class="bg-slate-800/90 border border-slate-700 text-[11px] sm:text-xs font-medium text-slate-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-amber-500/50">
+          <option value="hin+eng">Hindi + Eng</option>
+          <option value="hin">Hindi (हिंदी)</option>
+          <option value="eng">English</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- 4-Stage Pipeline Bar -->
+    <div class="max-w-5xl mx-auto px-4 pb-2.5">
+      <div class="grid grid-cols-4 gap-1.5 text-[10px] sm:text-xs">
+        <div id="stage1" class="flex items-center justify-center gap-1 py-1 px-2 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30 font-medium truncate">
+          <span class="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0"></span>
+          <span class="truncate">1. Page/Comic</span>
+        </div>
+        <div id="stage2" class="flex items-center justify-center gap-1 py-1 px-2 rounded-md bg-slate-800/70 text-slate-400 border border-slate-700/60 font-medium truncate">
+          <span class="w-1.5 h-1.5 rounded-full bg-slate-500 shrink-0"></span>
+          <span class="truncate">2. Built-in OCR</span>
+        </div>
+        <div id="stage3" class="flex items-center justify-center gap-1 py-1 px-2 rounded-md bg-slate-800/70 text-slate-400 border border-slate-700/60 font-medium truncate">
+          <span class="w-1.5 h-1.5 rounded-full bg-slate-500 shrink-0"></span>
+          <span class="truncate">3. Cast Voices</span>
+        </div>
+        <div id="stage4" class="flex items-center justify-center gap-1 py-1 px-2 rounded-md bg-slate-800/70 text-slate-400 border border-slate-700/60 font-medium truncate">
+          <span class="w-1.5 h-1.5 rounded-full bg-slate-500 shrink-0"></span>
+          <span class="truncate">4. Audio Queue</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Navigation Tabs -->
+  <div class="max-w-5xl w-full mx-auto px-4 pt-4">
+    <div class="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-slate-900 border border-slate-800">
+      <button data-tab="player" class="tab-btn flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition bg-amber-500 text-slate-950 shadow">
+        <i data-lucide="play-circle" class="w-4 h-4"></i>
+        <span>Script &amp; Player</span>
+      </button>
+      <button data-tab="upload" class="tab-btn flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition text-slate-400 hover:text-white">
+        <i data-lucide="book-plus" class="w-4 h-4"></i>
+        <span>Upload / Comics</span>
+      </button>
+      <button data-tab="voices" class="tab-btn flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition text-slate-400 hover:text-white">
+        <i data-lucide="users" class="w-4 h-4"></i>
+        <span>Characters</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Main Content -->
+  <main class="max-w-5xl w-full mx-auto px-4 py-4 flex-1">
+
+    <!-- TAB 1: SCRIPT & PLAYER -->
+    <section id="tab-player" class="space-y-4">
+      <!-- Current Book Banner -->
+      <div class="glass-light rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span id="bookTypeBadge" class="text-[10px] uppercase tracking-wider font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">Demo Book</span>
+            <span id="bookLangBadge" class="text-[10px] uppercase tracking-wider font-semibold px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300">Hindi</span>
+            <span id="comicModeBadge" class="hidden text-[10px] uppercase tracking-wider font-bold px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30">Comic + SFX</span>
+          </div>
+          <h2 id="currentBookTitle" class="text-lg sm:text-xl font-bold text-white mt-1 truncate">Raat Ki Baarish</h2>
+          <p id="currentBookSubtitle" class="text-xs text-slate-400 mt-0.5">Page 1 of 2 • 6 lines • 4 characters</p>
+        </div>
+
+        <div class="flex items-center gap-2 flex-wrap">
+          <button id="prevPageBtn" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200 disabled:opacity-40 transition flex items-center gap-1">
+            <i data-lucide="chevron-left" class="w-3.5 h-3.5"></i> Prev
+          </button>
+          <span id="pageIndicator" class="text-xs font-semibold text-slate-300 px-1.5">1 / 2</span>
+          <button id="nextPageBtn" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200 disabled:opacity-40 transition flex items-center gap-1">
+            Next <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
+          </button>
+          <button id="sfxToggleBtn" title="Toggle Comic Sound Effects" class="px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/30 text-xs font-semibold text-amber-300 transition flex items-center gap-1">
+            <i data-lucide="zap" class="w-3.5 h-3.5"></i> <span id="sfxLabel">SFX On</span>
+          </button>
+          <button id="bookmarkBtn" title="Bookmark current position" class="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-amber-400 transition">
+            <i data-lucide="bookmark" class="w-4 h-4"></i>
+          </button>
+          <button id="toggleJsonBtn" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-300 transition flex items-center gap-1">
+            <i data-lucide="code-2" class="w-3.5 h-3.5"></i> JSON
+          </button>
+        </div>
+      </div>
+
+      <!-- JSON Inspector -->
+      <div id="jsonPanel" class="hidden glass rounded-2xl p-4 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold text-amber-300">Structured Multi-Speaker &amp; Comic Panel JSON Script</span>
+          <button id="copyJsonBtn" class="text-xs px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 flex items-center gap-1">
+            <i data-lucide="copy" class="w-3 h-3"></i> Copy JSON
+          </button>
+        </div>
+        <pre id="jsonCodeBlock" class="text-xs text-emerald-300 bg-slate-950/90 p-3 rounded-xl overflow-x-auto max-h-60 border border-slate-800"></pre>
+      </div>
+
+      <!-- Processing Loader (Built-in OCR / PDF progress) -->
+      <div id="processingCard" class="hidden glass rounded-2xl p-6 text-center space-y-3">
+        <div class="w-10 h-10 border-4 border-amber-500/30 border-t-amber-500 rounded-full animate-spin mx-auto"></div>
+        <p id="processingText" class="text-sm font-semibold text-white">Page scan ho raha hai...</p>
+        <div class="max-w-xs mx-auto h-1.5 bg-slate-800 rounded-full overflow-hidden">
+          <div id="ocrProgressBar" class="h-full bg-amber-500 transition-all duration-200" style="width: 15%"></div>
+        </div>
+        <p class="text-xs text-slate-400">Built-in OCR bina kisi API key ke aapke browser mein direct page read kar raha hai.</p>
+      </div>
+
+      <!-- Dialogue Queue List -->
+      <div id="dialogueList" class="space-y-2.5"></div>
+    </section>
+
+    <!-- TAB 2: UPLOAD / BOOKS & COMICS -->
+    <section id="tab-upload" class="hidden space-y-5">
+      <!-- Content Mode Selector -->
+      <div class="glass-light rounded-2xl p-4 space-y-3">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h3 class="text-sm font-bold text-white flex items-center gap-2">
+              <i data-lucide="layout-grid" class="w-4 h-4 text-amber-400"></i> Page Type &amp; Comic Mode (Zero API Key)
+            </h3>
+            <p class="text-xs text-slate-400">Comics/Manga select karne par built-in OCR har speech bubble ko reading order mein sort karke BOOM/WHOOSH SFX aur characters mein todta hai.</p>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <select id="contentModeSelect" aria-label="Content Mode" class="bg-slate-900 border border-slate-700 text-xs font-semibold text-amber-300 rounded-lg px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-amber-500/50">
+              <option value="auto">Auto-Detect (Book / Comic)</option>
+              <option value="comic">Comic / Graphic Novel (L → R)</option>
+              <option value="manga">Manga Mode (R → L)</option>
+              <option value="book">Normal Book / Novel</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- Upload Cards -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <!-- PDF Upload -->
+        <div class="glass-light rounded-2xl p-5 space-y-3 flex flex-col justify-between">
+          <div class="space-y-2">
+            <div class="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400">
+              <i data-lucide="file-text" class="w-5 h-5"></i>
+            </div>
+            <h3 class="text-base font-bold text-white">Upload Book or Comic PDF</h3>
+            <p class="text-xs text-slate-400 leading-relaxed">
+              PDF.js se page-by-page split hota hai. Agar PDF scanned book ya comic hai, toh built-in Hindi+English OCR apne aap chal jayega — bina API key ke!
+            </p>
+          </div>
+          <div>
+            <label for="pdfInput" class="w-full cursor-pointer inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs sm:text-sm transition">
+              <i data-lucide="upload" class="w-4 h-4"></i> Select PDF File
+            </label>
+            <input id="pdfInput" type="file" accept="application/pdf" class="hidden" />
+          </div>
+        </div>
+
+        <!-- Book / Comic Page Image Upload -->
+        <div class="glass-light rounded-2xl p-5 space-y-3 flex flex-col justify-between">
+          <div class="space-y-2">
+            <div class="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-400">
+              <i data-lucide="camera" class="w-5 h-5"></i>
+            </div>
+            <h3 class="text-base font-bold text-white">Upload Book / Comic Page Photo</h3>
+            <p class="text-xs text-slate-400 leading-relaxed">
+              Kitab ya Comic page ki photo upload karein. Built-in Tesseract OCR bina kisi API key ke Hindi/English speech bubbles aur SFX read kar lega.
+            </p>
+          </div>
+          <div>
+            <label for="imageInput" class="w-full cursor-pointer inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-semibold text-xs sm:text-sm transition">
+              <i data-lucide="image-plus" class="w-4 h-4 text-sky-400"></i> Upload / Take Photo
+            </label>
+            <input id="imageInput" type="file" accept="image/*" class="hidden" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Image Preview Panel -->
+      <div id="imagePreviewCard" class="hidden glass-light rounded-2xl p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h4 class="text-sm font-bold text-white flex items-center gap-2">
+            <i data-lucide="scan-text" class="w-4 h-4 text-sky-400"></i> Uploaded Page Preview
+          </h4>
+          <button id="clearImageBtn" class="text-xs text-slate-400 hover:text-rose-400">Remove</button>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+          <img id="uploadedPageImg" alt="Uploaded book or comic page" class="max-w-full h-auto max-h-72 rounded-xl border border-slate-700 object-contain bg-slate-950 mx-auto" />
+          <div class="space-y-3">
+            <p class="text-xs text-slate-300 leading-relaxed">
+              <strong>Zero-API-Key Scanner:</strong> Neeche button dabate hi built-in OCR is photo ke panels, speech bubbles aur dialogues ko extract karke multi-voice audiobook mein badal dega.
+            </p>
+            <button id="processImageOcrBtn" class="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-bold text-xs sm:text-sm transition flex items-center justify-center gap-2">
+              <i data-lucide="scan-line" class="w-4 h-4"></i> Scan &amp; Convert to Voice
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Direct Text / Story / Comic Script Paste -->
+      <div class="glass-light rounded-2xl p-5 space-y-3">
+        <div class="flex items-center justify-between flex-wrap gap-2">
+          <h3 class="text-base font-bold text-white flex items-center gap-2">
+            <i data-lucide="file-edit" class="w-4 h-4 text-amber-400"></i> Paste Story or Comic Script
+          </h3>
+          <span class="text-[11px] text-emerald-400 font-medium">Instant Multi-Voice</span>
+        </div>
+        <input id="customBookTitle" type="text" placeholder="Book ya Comic ka naam (e.g. Meri Kahani)" class="w-full bg-slate-900/90 border border-slate-700 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500/50" />
+        <textarea id="customTextInput" rows="5" placeholder='Example:
+[Panel 1] Tez baarish aur bijli chamak rahi hai.
+[SFX: THUNDER]
+Aarav (male): Kya tumne chhat par kuch dekha?
+Meera (female, thought): Lagta hai koi hamara peecha kar raha hai!' class="w-full bg-slate-900/90 border border-slate-700 rounded-xl p-3.5 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500/50"></textarea>
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <p class="text-[11px] text-slate-400">Tip: <code class="text-amber-300">[SFX: BOOM]</code>, <code class="text-amber-300">[Panel 1]</code>, aur <code class="text-amber-300">Name (male/female): dialogue</code> support karta hai.</p>
+          <button id="convertTextBtn" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs sm:text-sm transition flex items-center gap-1.5">
+            <i data-lucide="wand-2" class="w-4 h-4"></i> Generate Multi-Voice Script
+          </button>
+        </div>
+      </div>
+
+      <!-- Demo Library -->
+      <div class="space-y-3">
+        <h3 class="text-sm font-bold text-slate-300 uppercase tracking-wider">Ready-to-Play Demo Books &amp; Action Comic</h3>
+        <div id="demoBooksGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: CHARACTER VOICES -->
+    <section id="tab-voices" class="hidden space-y-4">
+      <div class="glass-light rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 class="text-base font-bold text-white">Character Voice Cast (Gender-Accurate)</h2>
+          <p class="text-xs text-slate-400 mt-0.5">Har character ke liye device ki best natural Male / Female voice auto-select hoti hai. Aap kisi ki bhi voice, pitch aur speed tweak kar sakte hain.</p>
+        </div>
+        <button id="resetVoicesBtn" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200 transition shrink-0">
+          Auto-Assign Voices
+        </button>
+      </div>
+
+      <div id="deviceVoiceNotice" class="hidden rounded-xl p-3 bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 leading-relaxed"></div>
+
+      <div id="characterVoiceList" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+    </section>
+
+  </main>
+
+  <!-- Sticky Bottom Audio Queue Player -->
+  <div class="fixed bottom-0 inset-x-0 z-40 glass border-t border-slate-800 shadow-2xl">
+    <div class="max-w-5xl mx-auto px-4 py-3 space-y-2.5">
+      <!-- Progress bar -->
+      <div class="flex items-center gap-2.5">
+        <span id="queueProgressLabel" class="text-[11px] font-mono text-slate-400 shrink-0">0 / 0</span>
+        <div class="flex-1 h-1.5 bg-slate-800 rounded-full overflow-hidden">
+          <div id="queueProgressBar" class="h-full bg-gradient-to-r from-amber-500 to-orange-500 transition-all duration-300" style="width: 0%"></div>
+        </div>
+        <span id="audioStatusChip" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 shrink-0">Ready</span>
+        <div id="waveform" class="flex items-center gap-0.5 h-6 px-1 shrink-0">
+          <span class="wave-bar h-1.5"></span>
+          <span class="wave-bar h-2.5"></span>
+          <span class="wave-bar h-2"></span>
+          <span class="wave-bar h-3"></span>
+          <span class="wave-bar h-1.5"></span>
+        </div>
+      </div>
+
+      <!-- Controls Row -->
+      <div class="flex items-center justify-between gap-3">
+        <div class="min-w-0 flex-1">
+          <p id="nowPlayingSpeaker" class="text-xs font-bold text-amber-400 truncate">Ready to Play</p>
+          <p id="nowPlayingText" class="text-xs text-slate-300 truncate">Play dabayein ya kisi bhi line par tap karein</p>
+        </div>
+
+        <div class="flex items-center gap-2 shrink-0">
+          <button id="prevLineBtn" aria-label="Previous line" class="p-2 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200 transition">
+            <i data-lucide="skip-back" class="w-4 h-4"></i>
+          </button>
+          <button id="playPauseBtn" aria-label="Play or Pause" class="w-11 h-11 rounded-full bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center justify-center shadow-lg shadow-amber-500/25 transition">
+            <i id="playPauseIcon" data-lucide="play" class="w-5 h-5 fill-current"></i>
+          </button>
+          <button id="nextLineBtn" aria-label="Next line" class="p-2 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200 transition">
+            <i data-lucide="skip-forward" class="w-4 h-4"></i>
+          </button>
+          <button id="speedBtn" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200 transition">
+            1.0x
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="hidden fixed top-16 right-4 z-50 max-w-xs px-4 py-2.5 rounded-xl bg-slate-800 border border-amber-500/40 text-xs font-medium text-white shadow-xl"></div>
+
+  <script>
+    if (window.pdfjsLib) {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+
+    // --- SAMPLE DEMO BOOKS + DEMO ACTION COMIC ---
+    const DEMO_BOOKS = [
+      {
+        id: 'demo-hindi-mystery',
+        title: 'Raat Ki Baarish',
+        lang: 'Hindi',
+        type: 'Demo Book',
+        isComic: false,
+        desc: 'Mystery dialogue with Narrator, Aarav (M), Meera (F) & Inspector Vikram (M).',
+        pages: [
+          [
+            { speaker: 'Narrator', gender: 'neutral', emotion: 'calm', type: 'narration', text: 'Raat kaafi ho chuki thi aur bahar tez baarish ho rahi thi. Purane banglow ki khidki hawa se khadakhada rahi thi.' },
+            { speaker: 'Aarav', gender: 'male', emotion: 'curious', type: 'dialogue', text: 'Meera, kya tumne neeche ka main darwaza theek se band kiya tha?' },
+            { speaker: 'Meera', gender: 'female', emotion: 'serious', type: 'dialogue', text: 'Haan Aarav, maine khud tala lagaya tha. Par mujhe abhi chhat par kisi ke kadmon ki aawaz aayi.' },
+            { speaker: 'Narrator', gender: 'neutral', emotion: 'dramatic', type: 'narration', sfx: 'thunder', text: 'Purane banglow ki chhat par ek kaali parchhai bijli ki roshni mein dikhayi deti hai.' },
+            { speaker: 'Aarav', gender: 'male', emotion: 'excited', type: 'dialogue', text: 'Torch nikalo! Hum abhi upar chalkar dekhte hain ki wahan kaun hai.' },
+            { speaker: 'Meera', gender: 'female', emotion: 'calm', type: 'dialogue', text: 'Ruko, pehle Inspector Vikram ko phone kar dete hain. Akele upar jana safe nahi hai.' }
+          ],
+          [
+            { speaker: 'Narrator', gender: 'neutral', emotion: 'calm', type: 'narration', text: 'Paanch minute baad phone ki ghanti baji aur Inspector Vikram ki bhari aawaz sunayi di.' },
+            { speaker: 'Inspector Vikram', gender: 'male', emotion: 'serious', type: 'dialogue', text: 'Hello Aarav, main paas hi hoon. Tum dono kamre mein raho, main do minute mein pahunch raha hoon.' },
+            { speaker: 'Meera', gender: 'female', emotion: 'curious', type: 'dialogue', text: 'Aarav, dekho! Khidki ke paas ek purana lifafa gira hua hai.' },
+            { speaker: 'Aarav', gender: 'male', emotion: 'dramatic', type: 'dialogue', text: 'Is par toh dada ji ke naam ki mohar lagi hai... iska matlab raaz yahin chhupa hai!' }
+          ]
+        ]
+      },
+      {
+        id: 'demo-hindi-comic',
+        title: 'Dhoomketu: Chhat Par Muqabla',
+        lang: 'Hindi',
+        type: 'Demo Comic',
+        isComic: true,
+        desc: 'Action comic with panels, speech/thought bubbles & live BOOM/WHOOSH SFX!',
+        pages: [
+          [
+            { panel: 1, speaker: 'Narrator', gender: 'neutral', emotion: 'dramatic', type: 'narration', sfx: 'thunder', text: 'Panel 1: Raat ke andhere mein shahar ki sabse unchi building ki chhat par bijli kadak rahi hai.' },
+            { panel: 1, speaker: 'SFX', gender: 'neutral', emotion: 'excited', type: 'sfx', sfx: 'whoosh', text: 'WHOOOOSH! Dhoomketu hawa ko cheerte hue chhat par land karta hai.' },
+            { panel: 2, speaker: 'Dhoomketu', gender: 'male', emotion: 'serious', type: 'dialogue', text: 'Bas yahin ruk jao Dr. Kaal! Tum is power crystal ko shahar se bahar nahi le ja sakte.' },
+            { panel: 2, speaker: 'Maya', gender: 'female', emotion: 'curious', type: 'thought', text: 'Dhoomketu samay par pahunch gaya... par Dr. Kaal ke haath mein laser gauntlet hai, mujhe use warn karna hoga!' },
+            { panel: 3, speaker: 'Dr. Kaal', gender: 'male', emotion: 'dramatic', type: 'dialogue', sfx: 'zap', text: 'Hahaha! Der kar di hero! Mere plasma beam ka samna karo!' },
+            { panel: 4, speaker: 'SFX', gender: 'neutral', emotion: 'excited', type: 'sfx', sfx: 'boom', text: 'KRA-BOOOOM! Chhat ka kinara dhuein se bhar jata hai!' },
+            { panel: 4, speaker: 'Maya', gender: 'female', emotion: 'excited', type: 'dialogue', text: 'Dhoomketu! Baayein taraf se shield upar karo!' }
+          ]
+        ]
+      },
+      {
+        id: 'demo-english-drama',
+        title: 'The Midnight Library Note',
+        lang: 'English',
+        type: 'Demo Book',
+        isComic: false,
+        desc: 'Classic English mystery with Narrator, Clara (F) & Arthur (M).',
+        pages: [
+          [
+            { speaker: 'Narrator', gender: 'neutral', emotion: 'calm', type: 'narration', text: 'Rain tapped gently against the tall library windows as the grandfather clock struck twelve.' },
+            { speaker: 'Clara', gender: 'female', emotion: 'curious', type: 'dialogue', text: 'Arthur, why is this leather journal locked with a brass key?' },
+            { speaker: 'Arthur', gender: 'male', emotion: 'serious', type: 'dialogue', text: 'Because whoever wrote the final chapter never wanted it read before tonight.' },
+            { speaker: 'Narrator', gender: 'neutral', emotion: 'dramatic', type: 'narration', text: 'Clara turned the key slowly. Inside lay a single folded map glowing faintly in the candlelight.' },
+            { speaker: 'Clara', gender: 'female', emotion: 'excited', type: 'dialogue', text: 'Look at these coordinates! They point straight to the old lighthouse by the cliff.' }
+          ]
+        ]
+      },
+      {
+        id: 'demo-hinglish-comedy',
+        title: 'Chai Pe Charcha',
+        lang: 'Hinglish',
+        type: 'Demo Book',
+        isComic: false,
+        desc: 'Fun Hinglish conversation between Rohan (M), Priya (F) & Chotu (M).',
+        pages: [
+          [
+            { speaker: 'Narrator', gender: 'neutral', emotion: 'calm', type: 'narration', text: 'Shaam ke paanch baje the aur college ke bahar tapri par garma-garam chai ban rahi thi.' },
+            { speaker: 'Rohan', gender: 'male', emotion: 'excited', type: 'dialogue', text: 'Priya, maine ek naya startup idea socha hai! App jo tumhari boring textbooks aur comics ko movie jaise suna dega.' },
+            { speaker: 'Priya', gender: 'female', emotion: 'curious', type: 'dialogue', text: 'Seriously? Agar comics mein bhi alag-alag characters aur sound effects bajenge, toh main pakka sunungi!' },
+            { speaker: 'Chotu', gender: 'male', emotion: 'calm', type: 'dialogue', text: 'Bhaiya, do cutting chai aur ek plate bun-maska ready hai. Startup baad mein, pehle chai thandi ho jayegi!' }
+          ]
+        ]
+      }
+    ];
+
+    const SPEAKER_COLORS = [
+      { bg: 'bg-amber-500/15', text: 'text-amber-300', border: 'border-amber-500/30', ring: 'ring-amber-400' },
+      { bg: 'bg-sky-500/15', text: 'text-sky-300', border: 'border-sky-500/30', ring: 'ring-sky-400' },
+      { bg: 'bg-pink-500/15', text: 'text-pink-300', border: 'border-pink-500/30', ring: 'ring-pink-400' },
+      { bg: 'bg-emerald-500/15', text: 'text-emerald-300', border: 'border-emerald-500/30', ring: 'ring-emerald-400' },
+      { bg: 'bg-violet-500/15', text: 'text-violet-300', border: 'border-violet-500/30', ring: 'ring-violet-400' },
+      { bg: 'bg-orange-500/15', text: 'text-orange-300', border: 'border-orange-500/30', ring: 'ring-orange-400' }
+    ];
+
+    // --- APP STATE ---
+    const state = {
+      currentTab: 'player',
+      books: [...DEMO_BOOKS],
+      currentBookId: DEMO_BOOKS[0].id,
+      currentPageIndex: 0,
+      currentLineIndex: -1,
+      isPlaying: false,
+      globalSpeed: 1.0,
+      ocrLang: 'hin+eng',
+      contentMode: 'auto',
+      sfxEnabled: true,
+      ambienceMode: 'off',
+      availableVoices: [],
+      characterVoiceMap: {},
+      playbackToken: 0,
+      activePdfDoc: null,
+      uploadedImageDataUrl: null,
+      showJson: false
+    };
+
+    const SPEEDS = [0.85, 1.0, 1.15, 1.35];
+
+    // --- WEB AUDIO API: COMIC SFX + AMBIENT BACKGROUND BED ---
+    let audioCtx = null;
+    let ambienceNode = null;
+    let ambienceGain = null;
+
+    function getAudioCtx() {
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) audioCtx = new AC();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+      return audioCtx;
+    }
+
+    function stopAmbience() {
+      if (ambienceNode) {
+        try { ambienceNode.stop(); } catch (e) {}
+        ambienceNode = null;
+      }
+      ambienceGain = null;
+    }
+
+    function startAmbience(mode) {
+      stopAmbience();
+      if (mode === 'off') return;
+      const ctx = getAudioCtx();
+      if (!ctx) return;
+
+      if (mode === 'rain') {
+        const buf = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * 0.35;
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        src.loop = true;
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.value = 900;
+        const gain = ctx.createGain();
+        gain.gain.value = 0.08;
+        src.connect(filter); filter.connect(gain); gain.connect(ctx.destination);
+        src.start();
+        ambienceNode = src;
+        ambienceGain = gain;
+      } else if (mode === 'suspense') {
+        const osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.value = 62;
+        const gain = ctx.createGain();
+        gain.gain.value = 0.06;
+        osc.connect(gain); gain.connect(ctx.destination);
+        osc.start();
+        ambienceNode = osc;
+        ambienceGain = gain;
+      }
+    }
+
+    function playComicSFX(sfxName) {
+      if (!state.sfxEnabled || !sfxName) return Promise.resolve();
+      const ctx = getAudioCtx();
+      if (!ctx) return Promise.resolve();
+      const name = String(sfxName).toLowerCase();
+      const now = ctx.currentTime;
+
+      try {
+        if (name.includes('boom') || name.includes('blast') || name.includes('explod')) {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(120, now);
+          osc.frequency.exponentialRampToValueAtTime(28, now + 0.55);
+          gain.gain.setValueAtTime(0.42, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+          osc.connect(gain); gain.connect(ctx.destination);
+          osc.start(now); osc.stop(now + 0.65);
+          return new Promise(r => setTimeout(r, 520));
+        }
+        if (name.includes('thunder') || name.includes('lightning') || name.includes('storm')) {
+          const buf = ctx.createBuffer(1, ctx.sampleRate * 0.85, ctx.sampleRate);
+          const data = buf.getChannelData(0);
+          for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.35));
+          const noise = ctx.createBufferSource();
+          noise.buffer = buf;
+          const filter = ctx.createBiquadFilter();
+          filter.type = 'lowpass';
+          filter.frequency.setValueAtTime(300, now);
+          const gain = ctx.createGain();
+          gain.gain.setValueAtTime(0.4, now);
+          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.85);
+          noise.connect(filter); filter.connect(gain); gain.connect(ctx.destination);
+          noise.start(now);
+          return new Promise(r => setTimeout(r, 620));
+        }
+        if (name.includes('whoosh') || name.includes('swoosh') || name.includes('dash') || name.includes('jump')) {
+          const buf = ctx.createBuffer(1, ctx.sampleRate * 0.42, ctx.sampleRate);
+          const data = buf.getChannelData(0);
+          for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+          const noise = ctx.createBufferSource();
+          noise.buffer = buf;
+          const filter = ctx.createBiquadFilter();
+          filter.type = 'bandpass';
+          filter.Q.value = 2.5;
+          filter.frequency.setValueAtTime(250, now);
+          filter.frequency.exponentialRampToValueAtTime(1800, now + 0.2);
+          filter.frequency.exponentialRampToValueAtTime(300, now + 0.4);
+          const gain = ctx.createGain();
+          gain.gain.setValueAtTime(0.01, now);
+          gain.gain.linearRampToValueAtTime(0.3, now + 0.16);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+          noise.connect(filter); filter.connect(gain); gain.connect(ctx.destination);
+          noise.start(now);
+          return new Promise(r => setTimeout(r, 400));
+        }
+        if (name.includes('zap') || name.includes('laser') || name.includes('beam')) {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(1400, now);
+          osc.frequency.exponentialRampToValueAtTime(180, now + 0.28);
+          gain.gain.setValueAtTime(0.24, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+          osc.connect(gain); gain.connect(ctx.destination);
+          osc.start(now); osc.stop(now + 0.3);
+          return new Promise(r => setTimeout(r, 300));
+        }
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(220, now);
+        osc.frequency.exponentialRampToValueAtTime(45, now + 0.18);
+        gain.gain.setValueAtTime(0.4, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+        osc.connect(gain); gain.connect(ctx.destination);
+        osc.start(now); osc.stop(now + 0.2);
+        return new Promise(r => setTimeout(r, 240));
+      } catch (e) {
+        return Promise.resolve();
+      }
+    }
+
+    // --- SAFE STORAGE ---
+    function loadStorage(key, fallback) {
+      try {
+        const val = localStorage.getItem(key);
+        return val ? JSON.parse(val) : fallback;
+      } catch (e) {
+        return fallback;
+      }
+    }
+    function saveStorage(key, val) {
+      try {
+        localStorage.setItem(key, JSON.stringify(val));
+      } catch (e) {}
+    }
+
+    // --- TOAST ---
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add('hidden'), 3400);
+    }
+
+    // --- PIPELINE STAGE ---
+    function setPipelineStage(activeStage) {
+      for (let i = 1; i <= 4; i++) {
+        const el = document.getElementById('stage' + i);
+        const dot = el.querySelector('span');
+        if (i <= activeStage) {
+          el.className = 'flex items-center justify-center gap-1 py-1 px-2 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30 font-medium truncate';
+          dot.className = 'w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0';
+        } else {
+          el.className = 'flex items-center justify-center gap-1 py-1 px-2 rounded-md bg-slate-800/70 text-slate-400 border border-slate-700/60 font-medium truncate';
+          dot.className = 'w-1.5 h-1.5 rounded-full bg-slate-500 shrink-0';
+        }
+      }
+    }
+
+    function getCurrentBook() {
+      return state.books.find(b => b.id === state.currentBookId) || state.books[0];
+    }
+
+    function getCurrentPageLines() {
+      const book = getCurrentBook();
+      if (!book || !book.pages || !book.pages[state.currentPageIndex]) return [];
+      return book.pages[state.currentPageIndex];
+    }
+
+    // --- VOICE QUALITY & STRICT GENDER SEPARATION ---
+    const FEMALE_VOICE_HINTS = [
+      'female', 'woman', 'swara', 'neerja', 'kalpana', 'heera', 'lekha', 'veena',
+      'zira', 'samantha', 'victoria', 'karen', 'moira', 'tessa', 'fiona', 'aria',
+      'jenny', 'sara', 'sonia', 'libby', 'google हिन्दी', 'google hindi',
+      'hi-in-x-hia', 'hi-in-x-hic', 'hi-in-x-hie', 'en-in-x-ena', 'en-in-x-enc',
+      'google uk english female', 'google us english'
+    ];
+    const MALE_VOICE_HINTS = [
+      'male', 'man', 'madhur', 'prabhat', 'hemant', 'ravi', 'rishi',
+      'david', 'daniel', 'alex', 'mark', 'george', 'james', 'guy', 'ryan',
+      'thomas', 'oliver', 'arthur', 'christopher', 'eric', 'andrew',
+      'hi-in-x-hid', 'hi-in-x-hif', 'en-in-x-end', 'en-in-x-ene',
+      'google uk english male'
+    ];
+
+    function classifyVoiceGender(voice) {
+      const n = (voice.name + ' ' + voice.voiceURI).toLowerCase();
+      if (MALE_VOICE_HINTS.some(h => n.includes(h))) return 'male';
+      if (FEMALE_VOICE_HINTS.some(h => n.includes(h))) return 'female';
+      return 'unknown';
+    }
+
+    function scoreVoiceQuality(voice) {
+      const n = voice.name.toLowerCase();
+      let score = 0;
+      if (n.includes('natural') || n.includes('neural') || n.includes('online')) score += 45;
+      if (n.includes('microsoft') || n.includes('google')) score += 20;
+      if (n.includes('enhanced') || n.includes('premium') || n.includes('wavenet')) score += 30;
+      if (voice.lang.toLowerCase().includes('in')) score += 15;
+      if (n.includes('espeak') || n.includes('compact')) score -= 35;
+      return score;
+    }
+
+    function loadVoices() {
+      if (!('speechSynthesis' in window)) return;
+      const voices = window.speechSynthesis.getVoices();
+      if (voices && voices.length) {
+        state.availableVoices = [...voices].sort((a, b) => scoreVoiceQuality(b) - scoreVoiceQuality(a));
+        ensureCharacterVoiceMap(getCurrentBook());
+        if (state.currentTab === 'voices') renderCharacterVoices();
+      }
+    }
+
+    function pickBestBrowserVoice(gender, langHint, speakerIndex) {
+      const voices = state.availableVoices;
+      if (!voices.length) return { voiceURI: null, matchedGender: false };
+
+      const isHindiOrHinglish = /(hi|hinglish)/i.test(langHint || '');
+      const hiVoices = voices.filter(v => v.lang.toLowerCase().startsWith('hi'));
+      const enInVoices = voices.filter(v => v.lang.toLowerCase() === 'en-in');
+      const enVoices = voices.filter(v => v.lang.toLowerCase().startsWith('en'));
+
+      if (gender === 'male') {
+        const hiMale = hiVoices.filter(v => classifyVoiceGender(v) === 'male');
+        if (isHindiOrHinglish && hiMale.length) return { voiceURI: hiMale[speakerIndex % hiMale.length].voiceURI, matchedGender: true };
+        const enInMale = enInVoices.filter(v => classifyVoiceGender(v) === 'male');
+        if (enInMale.length) return { voiceURI: enInMale[speakerIndex % enInMale.length].voiceURI, matchedGender: true };
+        const anyEnMale = enVoices.filter(v => classifyVoiceGender(v) === 'male');
+        if (anyEnMale.length) return { voiceURI: anyEnMale[speakerIndex % anyEnMale.length].voiceURI, matchedGender: true };
+        const nonFemale = voices.filter(v => classifyVoiceGender(v) !== 'female');
+        if (nonFemale.length) return { voiceURI: nonFemale[speakerIndex % nonFemale.length].voiceURI, matchedGender: false };
+        return { voiceURI: voices[0].voiceURI, matchedGender: false };
+      }
+
+      if (gender === 'female') {
+        const hiFemale = hiVoices.filter(v => classifyVoiceGender(v) === 'female');
+        if (isHindiOrHinglish && hiFemale.length) return { voiceURI: hiFemale[speakerIndex % hiFemale.length].voiceURI, matchedGender: true };
+        const enInFemale = enInVoices.filter(v => classifyVoiceGender(v) === 'female');
+        if (enInFemale.length) return { voiceURI: enInFemale[speakerIndex % enInFemale.length].voiceURI, matchedGender: true };
+        const anyEnFemale = enVoices.filter(v => classifyVoiceGender(v) === 'female');
+        if (anyEnFemale.length) return { voiceURI: anyEnFemale[speakerIndex % anyEnFemale.length].voiceURI, matchedGender: true };
+        return { voiceURI: (hiVoices[0] || enVoices[0] || voices[0]).voiceURI, matchedGender: false };
+      }
+
+      const pool = isHindiOrHinglish ? [...enInVoices, ...hiVoices, ...enVoices] : [...enVoices, ...voices];
+      const best = pool[speakerIndex % Math.max(1, pool.length)] || voices[0];
+      return { voiceURI: best.voiceURI, matchedGender: true };
+    }
+
+    function ensureCharacterVoiceMap(book) {
+      if (!book) return;
+      if (!state.characterVoiceMap[book.id]) state.characterVoiceMap[book.id] = {};
+      const map = state.characterVoiceMap[book.id];
+      const allLines = (book.pages || []).flat();
+      let idx = Object.keys(map).length;
+
+      allLines.forEach(line => {
+        const name = line.speaker || 'Narrator';
+        if (line.type === 'sfx') return;
+        if (!map[name]) {
+          const g = line.gender || 'neutral';
+          const picked = pickBestBrowserVoice(g, book.lang, idx);
+
+          let defaultPitch = 1.0;
+          let defaultRate = 0.98;
+          if (g === 'male') {
+            defaultPitch = picked.matchedGender ? 0.94 : 0.72;
+            defaultRate = 0.97;
+          } else if (g === 'female') {
+            defaultPitch = picked.matchedGender ? 1.04 : 1.18;
+            defaultRate = 1.0;
+          } else {
+            defaultPitch = 0.95;
+            defaultRate = 0.96;
+          }
+
+          map[name] = {
+            voiceURI: picked.voiceURI,
+            edgeVoice: pickDefaultEdgeVoice(g, book.lang, name, idx),
+            matchedGender: picked.matchedGender,
+            pitch: Number(defaultPitch.toFixed(2)),
+            rate: Number(defaultRate.toFixed(2)),
+            gender: g,
+            colorIdx: idx % SPEAKER_COLORS.length
+          };
+          idx++;
+        } else if (!map[name].voiceURI && state.availableVoices.length) {
+          const picked = pickBestBrowserVoice(map[name].gender, book.lang, map[name].colorIdx);
+          map[name].voiceURI = picked.voiceURI;
+          map[name].matchedGender = picked.matchedGender;
+          if (map[name].gender === 'male') {
+            map[name].pitch = picked.matchedGender ? 0.94 : 0.72;
+          }
+        }
+      });
+    }
+
+    // --- ZERO-API-KEY BUILT-IN TESSERACT.JS OCR FOR BOOKS & COMICS ---
+    async function runBuiltInOCR(imageSource, isComicMode) {
+      if (!window.Tesseract) throw new Error('OCR engine load nahi hua');
+      setProcessing(true, 'Built-in OCR (Hindi + English) page read kar raha hai...', 15);
+
+      const worker = await Tesseract.createWorker(state.ocrLang, 1, {
+        logger: m => {
+          if (m.status === 'recognizing text' && typeof m.progress === 'number') {
+            const pct = Math.max(20, Math.round(m.progress * 100));
+            document.getElementById('ocrProgressBar').style.width = pct + '%';
+            document.getElementById('processingText').textContent = `Page read ho raha hai... ${pct}%`;
+          }
+        }
+      });
+
+      const result = await worker.recognize(imageSource);
+      await worker.terminate();
+
+      const data = result.data || {};
+      const blocks = (data.paragraphs || data.blocks || [])
+        .map(b => ({
+          text: (b.text || '').replace(/\s+/g, ' ').trim(),
+          x: b.bbox?.x0 || 0,
+          y: b.bbox?.y0 || 0
+        }))
+        .filter(b => b.text.length >= 2);
+
+      if (!blocks.length) {
+        return parseTextLocallyToScript(data.text || 'Is image mein clear text nahi mila. Thodi saaf photo try karein.');
+      }
+
+      // Comic/Manga panel-aware reading order sorting!
+      if (isComicMode || state.contentMode === 'comic' || state.contentMode === 'manga') {
+        const isManga = state.contentMode === 'manga';
+        blocks.sort((a, b) => {
+          const rowDiff = Math.abs(a.y - b.y);
+          if (rowDiff < 120) return isManga ? (b.x - a.x) : (a.x - b.x);
+          return a.y - b.y;
+        });
+
+        const comicScript = [];
+        let speakerCycle = 0;
+        const autoSpeakers = [
+          { name: 'Character 1', gender: 'male' },
+          { name: 'Character 2', gender: 'female' }
+        ];
+
+        blocks.forEach((blk, idx) => {
+          const txt = blk.text;
+          const panelNum = Math.floor(idx / 2) + 1;
+
+          // Detect comic SFX words (e.g. BOOM!, CRASH!, WHOOSH!, ZAP!, POW!, THUNDER!)
+          const sfxWord = txt.match(/\b(boom|kra-?boom|blast|crash|whoosh|swoosh|zap|pow|bang|thud|crack|thunder|smash)\b/i);
+          if (sfxWord && txt.length <= 28) {
+            comicScript.push({
+              panel: panelNum,
+              speaker: 'SFX',
+              gender: 'neutral',
+              emotion: 'excited',
+              type: 'sfx',
+              sfx: sfxWord[1].toLowerCase(),
+              text: txt
+            });
+            return;
+          }
+
+          // Check if block has explicit "Name: dialogue"
+          const colonMatch = txt.match(/^([A-Za-z\u0900-\u097F][A-Za-z0-9\u0900-\u097F\s.]{0,20})\s*[:\-]\s*(.+)$/);
+          if (colonMatch) {
+            const parsed = parseTextLocallyToScript(txt)[0];
+            parsed.panel = panelNum;
+            comicScript.push(parsed);
+            return;
+          }
+
+          // Long descriptive block -> Narrator caption; short punchy block -> Character speech bubble
+          if (txt.length > 110 && !/[?!"]/.test(txt)) {
+            comicScript.push({
+              panel: panelNum,
+              speaker: 'Narrator',
+              gender: 'neutral',
+              emotion: 'dramatic',
+              type: 'narration',
+              text: txt
+            });
+          } else {
+            const sp = autoSpeakers[speakerCycle % autoSpeakers.length];
+            speakerCycle++;
+            comicScript.push({
+              panel: panelNum,
+              speaker: sp.name,
+              gender: sp.gender,
+              emotion: txt.includes('!') ? 'excited' : txt.includes('?') ? 'curious' : 'calm',
+              type: 'dialogue',
+              sfx: sfxWord ? sfxWord[1].toLowerCase() : undefined,
+              text: txt
+            });
+          }
+        });
+        return comicScript;
+      }
+
+      return parseTextLocallyToScript(blocks.map(b => b.text).join('\n'));
+    }
+
+    // --- SMART LOCAL DIALOGUE & COMIC PARSER ---
+    function parseTextLocallyToScript(rawText) {
+      const lines = rawText.split(/\n+/).map(l => l.trim()).filter(Boolean);
+      const script = [];
+      let currentPanel = null;
+
+      const femaleNames = ['meera', 'priya', 'maya', 'ananya', 'neha', 'pooja', 'sita', 'radha', 'clara', 'emma', 'sophia', 'rhea', 'kavya', 'divya', 'aarti', 'sneha'];
+      const maleNames = ['aarav', 'rohan', 'vikram', 'rahul', 'amit', 'raj', 'arjun', 'chotu', 'arthur', 'john', 'david', 'kabir', 'aman', 'suresh', 'dhoomketu', 'kaal'];
+
+      function guessGender(name, explicitHint) {
+        if (explicitHint) {
+          if (/female|woman|girl|\bf\b/i.test(explicitHint)) return 'female';
+          if (/male|man|boy|\bm\b/i.test(explicitHint)) return 'male';
+        }
+        const low = name.toLowerCase();
+        if (low === 'narrator' || low === 'sfx') return 'neutral';
+        if (femaleNames.some(f => low.includes(f))) return 'female';
+        if (maleNames.some(m => low.includes(m))) return 'male';
+        if (low.endsWith('a') || low.endsWith('i') || low.endsWith('ee')) return 'female';
+        return 'male';
+      }
+
+      function guessEmotion(text) {
+        if (text.includes('!')) return 'excited';
+        if (text.includes('?')) return 'curious';
+        if (/dar|raaz|khauf|danger|secret|serious|warn|ruk/i.test(text)) return 'serious';
+        return 'calm';
+      }
+
+      lines.forEach(line => {
+        const panelMatch = line.match(/^\[?\s*panel\s*(\d+)\s*\]?\s*[:\-]?\s*(.*)$/i);
+        if (panelMatch) {
+          currentPanel = Number(panelMatch[1]);
+          if (panelMatch[2].trim()) {
+            script.push({
+              panel: currentPanel,
+              speaker: 'Narrator',
+              gender: 'neutral',
+              emotion: 'dramatic',
+              type: 'narration',
+              text: panelMatch[2].trim()
+            });
+          }
+          return;
+        }
+
+        const sfxMatch = line.match(/^\[?\s*sfx\s*[:\-]\s*([^\]\n]+)\]?\s*(.*)$/i);
+        if (sfxMatch) {
+          const sfxTag = sfxMatch[1].trim();
+          script.push({
+            panel: currentPanel,
+            speaker: 'SFX',
+            gender: 'neutral',
+            emotion: 'excited',
+            type: 'sfx',
+            sfx: sfxTag.toLowerCase(),
+            text: (sfxMatch[2] || sfxTag).trim()
+          });
+          return;
+        }
+
+        const colonMatch = line.match(/^([A-Za-z\u0900-\u097F][A-Za-z0-9\u0900-\u097F\s.]{0,24})(?:\(([^)]+)\))?\s*[:\-]\s*(.+)$/);
+        if (colonMatch) {
+          const speaker = colonMatch[1].trim();
+          const meta = colonMatch[2] || '';
+          const text = colonMatch[3].trim().replace(/^["'“]|["'”]$/g, '');
+          const isThought = /thought|thinking|mind/i.test(meta);
+          script.push({
+            panel: currentPanel,
+            speaker,
+            gender: guessGender(speaker, meta),
+            emotion: guessEmotion(text),
+            type: isThought ? 'thought' : 'dialogue',
+            text
+          });
+        } else {
+          script.push({
+            panel: currentPanel,
+            speaker: 'Narrator',
+            gender: 'neutral',
+            emotion: guessEmotion(line),
+            type: 'narration',
+            text: line
+          });
+        }
+      });
+
+      return script.length ? script : [{ speaker: 'Narrator', gender: 'neutral', emotion: 'calm', type: 'narration', text: 'Is page par koi readable text nahi mila.' }];
+    }
+
+    // --- AUDIO QUEUE PLAYBACK ---
+    
+    // --- BUILT-IN EDGE-TTS HUMAN NEURAL VOICES (POWERED BY /tts ON SAME SERVER) ---
+    const EDGE_VOICES = [
+      { id: 'hi-IN-MadhurNeural', label: 'Madhur (Hindi Male — Natural)', gender: 'male' },
+      { id: 'hi-IN-SwaraNeural', label: 'Swara (Hindi Female — Natural)', gender: 'female' },
+      { id: 'en-IN-PrabhatNeural', label: 'Prabhat (Indian English Male)', gender: 'male' },
+      { id: 'en-IN-NeerjaNeural', label: 'Neerja (Indian English Female)', gender: 'female' },
+      { id: 'en-US-AndrewNeural', label: 'Andrew (Deep Narrator Male)', gender: 'male' },
+      { id: 'en-US-AriaNeural', label: 'Aria (Expressive Female)', gender: 'female' }
+    ];
+
+    const edgeAudioCache = {};
+    let activeEdgeAudio = null;
+
+    function pickDefaultEdgeVoice(gender, langHint, speakerName, idx) {
+      const isEng = (langHint || '').toLowerCase() === 'english';
+      if ((speakerName || '').toLowerCase() === 'narrator') {
+        return isEng ? 'en-IN-PrabhatNeural' : 'hi-IN-MadhurNeural';
+      }
+      if (gender === 'female') return isEng ? 'en-IN-NeerjaNeural' : 'hi-IN-SwaraNeural';
+      if (gender === 'male') {
+        if (isEng) return idx % 2 === 0 ? 'en-IN-PrabhatNeural' : 'en-US-AndrewNeural';
+        return idx % 2 === 0 ? 'hi-IN-MadhurNeural' : 'en-IN-PrabhatNeural';
+      }
+      return 'hi-IN-MadhurNeural';
+    }
+
+    function getEdgeAudioUrl(line, voiceCfg, bookLang) {
+      const voice = voiceCfg.edgeVoice || pickDefaultEdgeVoice(line.gender, bookLang, line.speaker, voiceCfg.colorIdx || 0);
+      const ratePct = Math.round(((voiceCfg.rate || 1.0) * state.globalSpeed - 1.0) * 100);
+      const rateStr = (ratePct >= 0 ? '+' : '') + Math.max(-40, Math.min(60, ratePct)) + '%';
+      let pitchHz = Math.round(((voiceCfg.pitch || 1.0) - 1.0) * 25);
+      if (line.emotion === 'serious' || line.emotion === 'dramatic') pitchHz -= 4;
+      if (line.emotion === 'excited') pitchHz += 5;
+      const pitchStr = (pitchHz >= 0 ? '+' : '') + Math.max(-20, Math.min(20, pitchHz)) + 'Hz';
+      const params = new URLSearchParams({
+        text: line.text,
+        voice,
+        gender: line.gender || 'male',
+        lang: (bookLang || 'hi').toLowerCase().startsWith('en') ? 'en' : 'hi',
+        rate: rateStr,
+        pitch: pitchStr
+      });
+      return '/tts?' + params.toString();
+    }
+
+    async function fetchEdgeAudioBlob(line, voiceCfg, bookLang) {
+      const url = getEdgeAudioUrl(line, voiceCfg, bookLang);
+      if (edgeAudioCache[url]) return edgeAudioCache[url];
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('TTS HTTP ' + res.status);
+      const blob = await res.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      edgeAudioCache[url] = blobUrl;
+      return blobUrl;
+    }
+
+    function prefetchNextEdgeLine(nextIdx) {
+      const lines = getCurrentPageLines();
+      const nextLine = lines[nextIdx];
+      if (!nextLine || nextLine.type === 'sfx') return;
+      const book = getCurrentBook();
+      const cfg = state.characterVoiceMap[book.id]?.[nextLine.speaker || 'Narrator'] || {};
+      fetchEdgeAudioBlob(nextLine, cfg, book.lang).catch(() => {});
+    }
+
+    function stopPlayback() {
+      state.playbackToken++;
+      state.isPlaying = false;
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+      if (activeEdgeAudio) { try { activeEdgeAudio.pause(); activeEdgeAudio.currentTime = 0; } catch(e){} activeEdgeAudio = null; }
+      stopAmbience();
+      document.getElementById('audioStatusChip').textContent = 'Paused';
+      updatePlayerUI();
+    }
+
+    async function speakLine(index) {
+      const lines = getCurrentPageLines();
+      if (index < 0 || index >= lines.length) {
+        const book = getCurrentBook();
+        if (index >= lines.length && state.currentPageIndex < book.pages.length - 1) {
+          changePage(state.currentPageIndex + 1, true);
+          return;
+        }
+        stopPlayback();
+        document.getElementById('audioStatusChip').textContent = 'Done';
+        showToast('Page complete ho gaya!');
+        return;
+      }
+
+      const token = ++state.playbackToken;
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+
+      state.currentLineIndex = index;
+      state.isPlaying = true;
+      if (state.ambienceMode !== 'off' && !ambienceNode) startAmbience(state.ambienceMode);
+      setPipelineStage(4);
+      updatePlayerUI();
+      highlightActiveLine();
+
+      const line = lines[index];
+      const book = getCurrentBook();
+      ensureCharacterVoiceMap(book);
+
+      if (line.sfx) {
+        document.getElementById('audioStatusChip').textContent = 'SFX: ' + line.sfx.toUpperCase();
+        await playComicSFX(line.sfx);
+        if (token !== state.playbackToken || !state.isPlaying) return;
+      }
+
+      const voiceCfg = state.characterVoiceMap[book.id]?.[line.speaker || 'Narrator'] || { pitch: 0.96, rate: 0.98 };
+      // Play real Human Neural Voice from built-in /tts Edge-TTS server (with browser fallback)
+      try {
+        document.getElementById('audioStatusChip').textContent = 'Human Voice...';
+        const blobUrl = await fetchEdgeAudioBlob(line, voiceCfg, book.lang);
+        if (token !== state.playbackToken || !state.isPlaying) return;
+        prefetchNextEdgeLine(index + 1);
+        const audio = new Audio(blobUrl);
+        activeEdgeAudio = audio;
+        document.getElementById('audioStatusChip').textContent = 'Edge Neural';
+        audio.onended = () => {
+          if (token === state.playbackToken && state.isPlaying) {
+            setTimeout(() => {
+              if (token === state.playbackToken && state.isPlaying) speakLine(index + 1);
+            }, 180);
+          }
+        };
+        audio.onerror = () => {
+          if (token === state.playbackToken && state.isPlaying) speakWithBrowserTTS(line, voiceCfg, index, token);
+        };
+        await audio.play();
+      } catch (err) {
+        if (token === state.playbackToken && state.isPlaying) {
+          speakWithBrowserTTS(line, voiceCfg, index, token);
+        }
+      }
+    }
+
+    function speakWithBrowserTTS(line, voiceCfg, index, token) {
+      if (!('speechSynthesis' in window)) {
+        showToast('Aapke browser mein speech supported nahi hai.');
+        stopPlayback();
+        return;
+      }
+
+      document.getElementById('audioStatusChip').textContent = 'Playing';
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(line.text);
+
+      if (voiceCfg.voiceURI) {
+        const matched = state.availableVoices.find(v => v.voiceURI === voiceCfg.voiceURI);
+        if (matched) {
+          utter.voice = matched;
+          utter.lang = matched.lang;
+        }
+      }
+
+      let pOff = 0;
+      let rOff = 0;
+      if (line.type === 'thought') { pOff = -0.04; rOff = -0.05; }
+      else if (line.emotion === 'curious') { pOff = 0.04; }
+      else if (line.emotion === 'serious') { pOff = -0.05; rOff = -0.04; }
+      else if (line.emotion === 'excited') { pOff = 0.05; rOff = 0.06; }
+      else if (line.emotion === 'dramatic') { pOff = -0.04; rOff = -0.05; }
+
+      utter.pitch = Math.max(0.6, Math.min(1.5, (voiceCfg.pitch || 1.0) + pOff));
+      utter.rate = Math.max(0.7, Math.min(1.6, ((voiceCfg.rate || 0.98) + rOff) * state.globalSpeed));
+
+      utter.onend = () => {
+        if (token === state.playbackToken && state.isPlaying) {
+          setTimeout(() => {
+            if (token === state.playbackToken && state.isPlaying) speakLine(index + 1);
+          }, 220);
+        }
+      };
+
+      utter.onerror = (ev) => {
+        if (ev.error !== 'interrupted' && ev.error !== 'canceled' && token === state.playbackToken) {
+          stopPlayback();
+        }
+      };
+
+      window.speechSynthesis.speak(utter);
+    }
+
+    function togglePlayPause() {
+      if (state.isPlaying) {
+        stopPlayback();
+      } else {
+        const startIdx = state.currentLineIndex >= 0 && state.currentLineIndex < getCurrentPageLines().length
+          ? state.currentLineIndex
+          : 0;
+        speakLine(startIdx);
+      }
+    }
+
+    // --- PDF PAGE-BY-PAGE LOADING (AUTO-OCR FOR SCANNED/COMIC PDFS!) ---
+    async function loadPdfPage(pageNum) {
+      if (!state.activePdfDoc) return;
+      const book = getCurrentBook();
+      const idx = pageNum - 1;
+      if (book.pages[idx] && book.pages[idx].length) return;
+
+      setProcessing(true, `PDF Page ${pageNum} extract ho raha hai...`, 20);
+      try {
+        const page = await state.activePdfDoc.getPage(pageNum);
+        const textContentObj = await page.getTextContent();
+        const extractedText = textContentObj.items.map(item => item.str).join(' ').replace(/\s+/g, ' ').trim();
+
+        const isComicSelected = state.contentMode === 'comic' || state.contentMode === 'manga';
+        let script = null;
+
+        // If scanned PDF or Comic PDF -> render page & run built-in Tesseract OCR (zero API key!)
+        if (isComicSelected || extractedText.length < 40) {
+          const viewport = page.getViewport({ scale: 1.5 });
+          const canvas = document.createElement('canvas');
+          canvas.width = viewport.width;
+          canvas.height = viewport.height;
+          await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+          const imgDataUrl = canvas.toDataURL('image/png');
+          script = await runBuiltInOCR(imgDataUrl, isComicSelected);
+          if (script.some(l => l.panel || l.type === 'sfx')) book.isComic = true;
+        } else {
+          script = parseTextLocallyToScript(extractedText);
+        }
+
+        book.pages[idx] = script;
+        ensureCharacterVoiceMap(book);
+        setPipelineStage(3);
+      } catch (err) {
+        showToast('PDF page error: ' + err.message);
+        book.pages[idx] = [{ speaker: 'Narrator', gender: 'neutral', emotion: 'calm', type: 'narration', text: 'Page load karne mein error aaya: ' + err.message }];
+      } finally {
+        setProcessing(false);
+      }
+    }
+
+    async function changePage(newPageIndex, autoPlay = false) {
+      const book = getCurrentBook();
+      if (!book || newPageIndex < 0 || newPageIndex >= book.pages.length) return;
+      stopPlayback();
+      state.currentPageIndex = newPageIndex;
+      state.currentLineIndex = -1;
+
+      if (book.isPdf && state.activePdfDoc && (!book.pages[newPageIndex] || !book.pages[newPageIndex].length)) {
+        await loadPdfPage(newPageIndex + 1);
+      }
+
+      renderPlayerTab();
+      if (autoPlay) speakLine(0);
+    }
+
+    function setProcessing(isLoading, msg, pct = 15) {
+      const card = document.getElementById('processingCard');
+      const list = document.getElementById('dialogueList');
+      if (isLoading) {
+        document.getElementById('processingText').textContent = msg || 'Processing...';
+        document.getElementById('ocrProgressBar').style.width = pct + '%';
+        card.classList.remove('hidden');
+        list.classList.add('hidden');
+      } else {
+        card.classList.add('hidden');
+        list.classList.remove('hidden');
+      }
+    }
+
+    // --- RENDERING ---
+    function switchTab(tabName) {
+      state.currentTab = tabName;
+      ['player', 'upload', 'voices'].forEach(t => {
+        document.getElementById('tab-' + t).classList.toggle('hidden', t !== tabName);
+      });
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        const isActive = btn.dataset.tab === tabName;
+        btn.className = isActive
+          ? 'tab-btn flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition bg-amber-500 text-slate-950 shadow'
+          : 'tab-btn flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition text-slate-400 hover:text-white';
+      });
+      if (tabName === 'player') renderPlayerTab();
+      if (tabName === 'upload') renderDemoBooks();
+      if (tabName === 'voices') renderCharacterVoices();
+      lucide.createIcons();
+    }
+
+    function renderPlayerTab() {
+      const book = getCurrentBook();
+      ensureCharacterVoiceMap(book);
+      const lines = getCurrentPageLines();
+      const map = state.characterVoiceMap[book.id] || {};
+      const charCount = Object.keys(map).length;
+
+      document.getElementById('bookTypeBadge').textContent = book.type || 'Book';
+      document.getElementById('bookLangBadge').textContent = book.lang || 'Auto';
+      const hasComicElements = book.isComic || lines.some(l => l.panel || l.type === 'sfx' || l.type === 'thought');
+      document.getElementById('comicModeBadge').classList.toggle('hidden', !hasComicElements);
+
+      document.getElementById('currentBookTitle').textContent = book.title;
+      document.getElementById('currentBookSubtitle').textContent = `Page ${state.currentPageIndex + 1} of ${book.pages.length} • ${lines.length} lines • ${charCount} characters`;
+      document.getElementById('pageIndicator').textContent = `${state.currentPageIndex + 1} / ${book.pages.length}`;
+      document.getElementById('prevPageBtn').disabled = state.currentPageIndex <= 0;
+      document.getElementById('nextPageBtn').disabled = state.currentPageIndex >= book.pages.length - 1;
+
+      document.getElementById('jsonCodeBlock').textContent = JSON.stringify(lines, null, 2);
+
+      const container = document.getElementById('dialogueList');
+      container.innerHTML = '';
+
+      lines.forEach((line, idx) => {
+        const isSfx = line.type === 'sfx';
+        const isThought = line.type === 'thought';
+        const cfg = map[line.speaker || 'Narrator'] || { colorIdx: 0 };
+        const color = SPEAKER_COLORS[cfg.colorIdx % SPEAKER_COLORS.length];
+        const isActive = idx === state.currentLineIndex;
+
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.dataset.lineIdx = idx;
+
+        let baseStyle = isSfx
+          ? 'comic-sfx-card hover:brightness-110'
+          : isThought
+            ? 'glass-light thought-bubble-card border-violet-500/40 hover:bg-slate-800/75'
+            : 'glass-light hover:bg-slate-800/75 border-slate-800';
+
+        card.className = `w-full text-left rounded-2xl p-3.5 sm:p-4 transition border ${
+          isActive
+            ? `bg-slate-800/95 ${color.border} ring-2 ${color.ring} shadow-lg`
+            : baseStyle
+        }`;
+
+        const panelBadge = line.panel
+          ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-900 text-amber-300 border border-slate-700">Panel ${line.panel}</span>`
+          : '';
+
+        const typeBadge = isSfx
+          ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/25 text-rose-200 border border-rose-400/40">SFX: ${escapeHtml((line.sfx || 'impact').toUpperCase())}</span>`
+          : isThought
+            ? `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-violet-500/20 text-violet-300">Thought Bubble</span>`
+            : line.sfx
+              ? `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">+ SFX: ${escapeHtml(line.sfx)}</span>`
+              : '';
+
+        card.innerHTML = `
+          <div class="flex items-center justify-between gap-2 mb-1.5">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              ${panelBadge}
+              <span class="text-xs font-bold px-2.5 py-0.5 rounded-full border ${isSfx ? 'bg-rose-500/20 text-rose-200 border-rose-500/40' : `${color.bg} ${color.text} ${color.border}`}">
+                ${escapeHtml(line.speaker || 'Narrator')}
+              </span>
+              <span class="text-[10px] font-medium px-2 py-0.5 rounded-full bg-slate-900/80 text-slate-400 border border-slate-700/70">
+                ${escapeHtml(line.emotion || 'calm')}
+              </span>
+              ${!isSfx ? `<span class="text-[10px] text-slate-400 capitalize">${escapeHtml(line.gender || 'neutral')}</span>` : ''}
+              ${typeBadge}
+            </div>
+            <span class="text-[11px] font-mono text-slate-500">#${idx + 1}</span>
+          </div>
+          <p class="text-sm sm:text-[15px] leading-relaxed ${isThought ? 'italic text-violet-100' : isActive ? 'text-white font-medium' : 'text-slate-200'}">
+            ${escapeHtml(line.text)}
+          </p>
+        `;
+
+        card.addEventListener('click', () => speakLine(idx));
+        container.appendChild(card);
+      });
+
+      updatePlayerUI();
+    }
+
+    function highlightActiveLine() {
+      const container = document.getElementById('dialogueList');
+      const cards = container.querySelectorAll('button[data-line-idx]');
+      const book = getCurrentBook();
+      const map = state.characterVoiceMap[book.id] || {};
+      const lines = getCurrentPageLines();
+
+      cards.forEach(card => {
+        const idx = Number(card.dataset.lineIdx);
+        const line = lines[idx];
+        const isSfx = line?.type === 'sfx';
+        const isThought = line?.type === 'thought';
+        const cfg = map[line?.speaker || 'Narrator'] || { colorIdx: 0 };
+        const color = SPEAKER_COLORS[cfg.colorIdx % SPEAKER_COLORS.length];
+        const isActive = idx === state.currentLineIndex;
+
+        let baseStyle = isSfx
+          ? 'comic-sfx-card hover:brightness-110'
+          : isThought
+            ? 'glass-light thought-bubble-card border-violet-500/40 hover:bg-slate-800/75'
+            : 'glass-light hover:bg-slate-800/75 border-slate-800';
+
+        card.className = `w-full text-left rounded-2xl p-3.5 sm:p-4 transition border ${
+          isActive
+            ? `bg-slate-800/95 ${color.border} ring-2 ${color.ring} shadow-lg`
+            : baseStyle
+        }`;
+
+        if (isActive) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+    }
+
+    function updatePlayerUI() {
+      const lines = getCurrentPageLines();
+      const total = lines.length;
+      const current = state.currentLineIndex >= 0 ? state.currentLineIndex + 1 : 0;
+      const pct = total ? Math.round((current / total) * 100) : 0;
+
+      document.getElementById('queueProgressLabel').textContent = `${current} / ${total}`;
+      document.getElementById('queueProgressBar').style.width = `${pct}%`;
+
+      const wave = document.getElementById('waveform');
+      wave.classList.toggle('playing', state.isPlaying);
+
+      const activeLine = lines[state.currentLineIndex];
+      if (activeLine) {
+        const panelTxt = activeLine.panel ? `Panel ${activeLine.panel} • ` : '';
+        document.getElementById('nowPlayingSpeaker').textContent = `${panelTxt}${activeLine.speaker} (${activeLine.emotion || 'calm'})`;
+        document.getElementById('nowPlayingText').textContent = activeLine.text;
+      } else {
+        document.getElementById('nowPlayingSpeaker').textContent = getCurrentBook().title;
+        document.getElementById('nowPlayingText').textContent = 'Play dabayein ya kisi bhi dialogue line par tap karein';
+      }
+
+      const btn = document.getElementById('playPauseBtn');
+      btn.innerHTML = state.isPlaying
+        ? '<i data-lucide="pause" class="w-5 h-5 fill-current"></i>'
+        : '<i data-lucide="play" class="w-5 h-5 fill-current"></i>';
+      lucide.createIcons();
+    }
+
+    function renderDemoBooks() {
+      const grid = document.getElementById('demoBooksGrid');
+      grid.innerHTML = '';
+      state.books.forEach(book => {
+        const isCurrent = book.id === state.currentBookId;
+        const card = document.createElement('div');
+        card.className = `rounded-2xl p-4 border transition flex flex-col justify-between gap-3 ${
+          isCurrent ? 'bg-amber-500/10 border-amber-500/40' : 'glass-light hover:border-slate-600'
+        }`;
+        card.innerHTML = `
+          <div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${book.isComic ? 'bg-rose-500/20 text-rose-300' : 'bg-slate-800 text-amber-300'}">
+                ${book.isComic ? 'Comic' : escapeHtml(book.lang)}
+              </span>
+              <span class="text-[10px] text-slate-400">${book.pages.length} page(s)</span>
+            </div>
+            <h4 class="text-sm font-bold text-white mt-2">${escapeHtml(book.title)}</h4>
+            <p class="text-xs text-slate-400 mt-1 leading-relaxed">${escapeHtml(book.desc || 'Custom uploaded book')}</p>
+          </div>
+          <button class="open-book-btn w-full py-2 rounded-xl text-xs font-bold transition ${
+            isCurrent ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 hover:bg-slate-700 text-white'
+          }">
+            ${isCurrent ? 'Currently Open' : 'Open & Listen'}
+          </button>
+        `;
+        card.querySelector('.open-book-btn').addEventListener('click', () => {
+          stopPlayback();
+          state.currentBookId = book.id;
+          state.currentPageIndex = 0;
+          state.currentLineIndex = -1;
+          setPipelineStage(3);
+          switchTab('player');
+          showToast(`"${book.title}" load ho gaya!`);
+        });
+        grid.appendChild(card);
+      });
+    }
+
+    function renderCharacterVoices() {
+      const book = getCurrentBook();
+      ensureCharacterVoiceMap(book);
+      const map = state.characterVoiceMap[book.id] || {};
+      const container = document.getElementById('characterVoiceList');
+      container.innerHTML = '';
+
+      const hasMaleDeviceVoice = state.availableVoices.some(v => classifyVoiceGender(v) === 'male');
+      const notice = document.getElementById('deviceVoiceNotice');
+      if (!hasMaleDeviceVoice && state.availableVoices.length > 0) {
+        notice.textContent = 'Tip: Aapke browser mein built-in Male voice kam hain, isliye male characters ki pitch deep set ki gayi hai. Studio-quality Madhur (Male) aur Swara (Female) voices bina API key ke chalane ke liye saath diya gaya Edge-TTS server use karein.';
+        notice.classList.remove('hidden');
+      } else {
+        notice.classList.add('hidden');
+      }
+
+      Object.entries(map).forEach(([speaker, cfg]) => {
+        const color = SPEAKER_COLORS[cfg.colorIdx % SPEAKER_COLORS.length];
+        const card = document.createElement('div');
+        card.className = 'glass-light rounded-2xl p-4 space-y-3';
+
+        const browserVoiceOptions = state.availableVoices.length
+          ? state.availableVoices.map(v => {
+              const gTag = classifyVoiceGender(v);
+              const tag = gTag !== 'unknown' ? ` [${gTag.toUpperCase()}]` : '';
+              return `<option value="${escapeHtml(v.voiceURI)}" ${v.voiceURI === cfg.voiceURI ? 'selected' : ''}>${escapeHtml(v.name)} (${escapeHtml(v.lang)})${tag}</option>`;
+            }).join('')
+          : '<option value="">Default Device Voice</option>';
+
+        card.innerHTML = `
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-bold px-2.5 py-1 rounded-full border ${color.bg} ${color.text} ${color.border}">${escapeHtml(speaker)}</span>
+              <select class="gender-select bg-slate-900 border border-slate-700 rounded-lg px-2 py-0.5 text-[11px] text-slate-200">
+                <option value="male" ${cfg.gender === 'male' ? 'selected' : ''}>Male</option>
+                <option value="female" ${cfg.gender === 'female' ? 'selected' : ''}>Female</option>
+                <option value="neutral" ${cfg.gender === 'neutral' ? 'selected' : ''}>Narrator</option>
+              </select>
+            </div>
+            <button class="test-voice-btn px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-amber-300 flex items-center gap-1 transition">
+              <i data-lucide="volume-2" class="w-3.5 h-3.5"></i> Test
+            </button>
+          </div>
+
+          <div class="space-y-1">
+            <label class="text-[11px] text-emerald-300 font-semibold">Human Neural Voice (Edge-TTS)</label>
+            <select class="edge-voice-select w-full bg-slate-900 border border-emerald-500/40 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none mb-2">
+              ${EDGE_VOICES.map(ev => `<option value="${ev.id}" ${ev.id === cfg.edgeVoice ? 'selected' : ''}>${ev.label}</option>`).join('')}
+            </select>
+            <label class="text-[11px] text-slate-400">Browser Fallback Voice</label>
+            <select class="voice-select w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none">
+              ${browserVoiceOptions}
+            </select>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <div class="flex justify-between text-[11px] text-slate-400 mb-1">
+                <span>Pitch</span><span class="pitch-val text-slate-200 font-mono">${cfg.pitch}</span>
+              </div>
+              <input type="range" min="0.6" max="1.45" step="0.02" value="${cfg.pitch}" class="pitch-slider w-full" />
+            </div>
+            <div>
+              <div class="flex justify-between text-[11px] text-slate-400 mb-1">
+                <span>Rate</span><span class="rate-val text-slate-200 font-mono">${cfg.rate}</span>
+              </div>
+              <input type="range" min="0.7" max="1.4" step="0.02" value="${cfg.rate}" class="rate-slider w-full" />
+            </div>
+          </div>
+        `;
+
+        card.querySelector('.gender-select').addEventListener('change', (e) => {
+          cfg.gender = e.target.value;
+          const picked = pickBestBrowserVoice(cfg.gender, book.lang, cfg.colorIdx);
+          cfg.voiceURI = picked.voiceURI;
+          cfg.matchedGender = picked.matchedGender;
+          cfg.pitch = cfg.gender === 'male' ? (picked.matchedGender ? 0.94 : 0.72) : cfg.gender === 'female' ? 1.04 : 0.95;
+          renderCharacterVoices();
+          showToast(`${speaker} ko ${cfg.gender} voice assign ho gayi!`);
+        });
+
+        card.querySelector('.edge-voice-select').addEventListener('change', (e) => {
+          cfg.edgeVoice = e.target.value;
+          showToast(`${speaker} ki Human Voice update ho gayi!`);
+        });
+        card.querySelector('.voice-select').addEventListener('change', (e) => {
+          cfg.voiceURI = e.target.value;
+          showToast(`${speaker} ki voice update ho gayi`);
+        });
+        card.querySelector('.pitch-slider').addEventListener('input', (e) => {
+          cfg.pitch = Number(e.target.value);
+          card.querySelector('.pitch-val').textContent = cfg.pitch.toFixed(2);
+        });
+        card.querySelector('.rate-slider').addEventListener('input', (e) => {
+          cfg.rate = Number(e.target.value);
+          card.querySelector('.rate-val').textContent = cfg.rate.toFixed(2);
+        });
+        card.querySelector('.test-voice-btn').addEventListener('click', async () => {
+          const sampleTxt = book.lang === 'English'
+            ? `Hello, I am ${speaker}. This is my natural voice.`
+            : cfg.gender === 'female'
+              ? `Namaste, main ${speaker} bol rahi hoon. Is kahani mein meri aawaz aisi sunayi degi.`
+              : `Namaste, main ${speaker} bol raha hoon. Is kahani mein meri aawaz aisi sunayi degi.`;
+          try {
+            showToast(`${speaker} voice test ho raha hai...`);
+            const url = await fetchEdgeAudioBlob({ text: sampleTxt, gender: cfg.gender, emotion: 'calm' }, cfg, book.lang);
+            new Audio(url).play();
+            return;
+          } catch (e) {}
+          if (!('speechSynthesis' in window)) return;
+          window.speechSynthesis.cancel();
+          const sample = book.lang === 'English'
+            ? `Hello, I am ${speaker}. This is how my voice sounds.`
+            : cfg.gender === 'female'
+              ? `Namaste, main ${speaker} bol rahi hoon. Is kahani mein meri aawaz aisi sunayi degi.`
+              : `Namaste, main ${speaker} bol raha hoon. Is kahani mein meri aawaz aisi sunayi degi.`;
+          const u = new SpeechSynthesisUtterance(sample);
+          const v = state.availableVoices.find(x => x.voiceURI === cfg.voiceURI);
+          if (v) { u.voice = v; u.lang = v.lang; }
+          u.pitch = cfg.pitch;
+          u.rate = cfg.rate;
+          window.speechSynthesis.speak(u);
+        });
+
+        container.appendChild(card);
+      });
+      lucide.createIcons();
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // --- EVENT LISTENERS ---
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    document.getElementById('ambienceSelect').addEventListener('change', (e) => {
+      state.ambienceMode = e.target.value;
+      if (state.isPlaying) startAmbience(state.ambienceMode);
+      else if (state.ambienceMode === 'off') stopAmbience();
+      showToast('Background ambience: ' + e.target.options[e.target.selectedIndex].text);
+    });
+
+    document.getElementById('sfxToggleBtn').addEventListener('click', () => {
+      state.sfxEnabled = !state.sfxEnabled;
+      document.getElementById('sfxLabel').textContent = state.sfxEnabled ? 'SFX On' : 'SFX Off';
+      showToast(state.sfxEnabled ? 'Comic Sound Effects ON' : 'Comic Sound Effects OFF');
+    });
+
+    document.getElementById('contentModeSelect').addEventListener('change', (e) => {
+      state.contentMode = e.target.value;
+      showToast('Reader Mode: ' + e.target.options[e.target.selectedIndex].text);
+    });
+
+    document.getElementById('playPauseBtn').addEventListener('click', togglePlayPause);
+    document.getElementById('prevLineBtn').addEventListener('click', () => speakLine(Math.max(0, state.currentLineIndex - 1)));
+    document.getElementById('nextLineBtn').addEventListener('click', () => speakLine(state.currentLineIndex + 1));
+
+    document.getElementById('speedBtn').addEventListener('click', () => {
+      const idx = SPEEDS.indexOf(state.globalSpeed);
+      state.globalSpeed = SPEEDS[(idx + 1) % SPEEDS.length];
+      document.getElementById('speedBtn').textContent = state.globalSpeed.toFixed(state.globalSpeed % 1 === 0 ? 1 : 2) + 'x';
+      if (state.isPlaying) speakLine(state.currentLineIndex);
+    });
+
+    document.getElementById('prevPageBtn').addEventListener('click', () => changePage(state.currentPageIndex - 1));
+    document.getElementById('nextPageBtn').addEventListener('click', () => changePage(state.currentPageIndex + 1));
+
+    document.getElementById('bookmarkBtn').addEventListener('click', () => {
+      const bm = {
+        bookId: state.currentBookId,
+        pageIndex: state.currentPageIndex,
+        lineIndex: Math.max(0, state.currentLineIndex)
+      };
+      saveStorage('kathaai_bookmark', bm);
+      showToast(`Bookmark save ho gaya (Page ${bm.pageIndex + 1}, Line ${bm.lineIndex + 1})`);
+    });
+
+    document.getElementById('toggleJsonBtn').addEventListener('click', () => {
+      state.showJson = !state.showJson;
+      document.getElementById('jsonPanel').classList.toggle('hidden', !state.showJson);
+    });
+
+    document.getElementById('copyJsonBtn').addEventListener('click', () => {
+      const text = document.getElementById('jsonCodeBlock').textContent;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => showToast('JSON copy ho gaya!')).catch(() => fallbackCopy(text));
+      } else {
+        fallbackCopy(text);
+      }
+    });
+
+    function fallbackCopy(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      showToast('JSON copy ho gaya!');
+    }
+
+    document.getElementById('outputLangSelect').addEventListener('change', (e) => {
+      state.ocrLang = e.target.value;
+      showToast('OCR & Language: ' + e.target.options[e.target.selectedIndex].text);
+    });
+
+    // PDF Upload Handler
+    document.getElementById('pdfInput').addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      if (!window.pdfjsLib) {
+        showToast('PDF.js load nahi hua.');
+        return;
+      }
+      stopPlayback();
+      setPipelineStage(1);
+      switchTab('player');
+      setProcessing(true, `"${file.name}" ko page-by-page split kiya ja raha hai...`, 15);
+
+      try {
+        const arrayBuffer = await file.arrayBuffer();
+        const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+        state.activePdfDoc = pdf;
+
+        const isComicSelected = state.contentMode === 'comic' || state.contentMode === 'manga';
+        const newBook = {
+          id: 'pdf-' + Date.now(),
+          title: file.name.replace(/\.pdf$/i, ''),
+          lang: state.ocrLang === 'eng' ? 'English' : 'Hindi',
+          type: isComicSelected ? 'Comic PDF' : 'PDF Book',
+          isPdf: true,
+          isComic: isComicSelected,
+          desc: `${pdf.numPages} pages PDF uploaded`,
+          pages: Array.from({ length: pdf.numPages }, () => [])
+        };
+
+        state.books.unshift(newBook);
+        state.currentBookId = newBook.id;
+        state.currentPageIndex = 0;
+        state.currentLineIndex = -1;
+
+        await loadPdfPage(1);
+        renderPlayerTab();
+        showToast(`PDF ready! Page 1 of ${pdf.numPages} loaded.`);
+      } catch (err) {
+        setProcessing(false);
+        showToast('PDF padhne mein dikkat aayi: ' + err.message);
+      }
+      e.target.value = '';
+    });
+
+    // Book / Comic Photo Upload Handler (ZERO API KEY — Built-in Tesseract.js OCR!)
+    document.getElementById('imageInput').addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        state.uploadedImageDataUrl = reader.result;
+        document.getElementById('uploadedPageImg').src = state.uploadedImageDataUrl;
+        document.getElementById('imagePreviewCard').classList.remove('hidden');
+        setPipelineStage(1);
+      };
+      reader.readAsDataURL(file);
+      e.target.value = '';
+    });
+
+    document.getElementById('clearImageBtn').addEventListener('click', () => {
+      state.uploadedImageDataUrl = null;
+      document.getElementById('imagePreviewCard').classList.add('hidden');
+    });
+
+    document.getElementById('processImageOcrBtn').addEventListener('click', async () => {
+      if (!state.uploadedImageDataUrl) return;
+      stopPlayback();
+      switchTab('player');
+      setPipelineStage(2);
+
+      try {
+        const isComicMode = state.contentMode === 'comic' || state.contentMode === 'manga';
+        const script = await runBuiltInOCR(state.uploadedImageDataUrl, isComicMode);
+        const isComic = isComicMode || script.some(l => l.panel || l.type === 'sfx');
+        const newBook = {
+          id: 'img-' + Date.now(),
+          title: isComic ? 'Scanned Comic Page' : 'Scanned Book Page',
+          lang: state.ocrLang === 'eng' ? 'English' : 'Hindi',
+          type: isComic ? 'Comic Scan' : 'Photo Scan',
+          isComic,
+          desc: 'Scanned directly in browser (No API Key)',
+          pages: [script]
+        };
+        state.books.unshift(newBook);
+        state.currentBookId = newBook.id;
+        state.currentPageIndex = 0;
+        state.currentLineIndex = -1;
+        ensureCharacterVoiceMap(newBook);
+        setPipelineStage(3);
+        renderPlayerTab();
+        showToast('Page scan complete! Play dabakar sunein.');
+      } catch (err) {
+        showToast('OCR Error: ' + err.message);
+      } finally {
+        setProcessing(false);
+      }
+    });
+
+    // Direct Text / Comic Script Paste Conversion
+    document.getElementById('convertTextBtn').addEventListener('click', () => {
+      const rawText = document.getElementById('customTextInput').value.trim();
+      if (!rawText) {
+        showToast('Pehle koi story ya comic script paste karein.');
+        return;
+      }
+      const title = document.getElementById('customBookTitle').value.trim() || 'Custom Story';
+      stopPlayback();
+      switchTab('player');
+      setPipelineStage(2);
+
+      const script = parseTextLocallyToScript(rawText);
+      const isComic = script.some(l => l.panel || l.type === 'sfx' || l.type === 'thought');
+      const newBook = {
+        id: 'txt-' + Date.now(),
+        title,
+        lang: state.ocrLang === 'eng' ? 'English' : 'Hindi',
+        type: isComic ? 'Comic Script' : 'Custom Text',
+        isComic,
+        desc: `${script.length} tagged lines`,
+        pages: [script]
+      };
+      state.books.unshift(newBook);
+      state.currentBookId = newBook.id;
+      state.currentPageIndex = 0;
+      state.currentLineIndex = -1;
+      ensureCharacterVoiceMap(newBook);
+      setPipelineStage(3);
+      renderPlayerTab();
+      showToast(`"${title}" ready hai! Play dabayein.`);
+    });
+
+    document.getElementById('resetVoicesBtn').addEventListener('click', () => {
+      const book = getCurrentBook();
+      delete state.characterVoiceMap[book.id];
+      ensureCharacterVoiceMap(book);
+      renderCharacterVoices();
+      showToast('Sabhi characters ko gender-matched voices assign ho gayi!');
+    });
+
+    // --- INIT ---
+    function init() {
+      if ('speechSynthesis' in window) {
+        loadVoices();
+        window.speechSynthesis.onvoiceschanged = loadVoices;
+      }
+
+      const savedBm = loadStorage('kathaai_bookmark', null);
+      if (savedBm && state.books.some(b => b.id === savedBm.bookId)) {
+        state.currentBookId = savedBm.bookId;
+        state.currentPageIndex = savedBm.pageIndex || 0;
+        state.currentLineIndex = savedBm.lineIndex ?? -1;
+      }
+
+      ensureCharacterVoiceMap(getCurrentBook());
+      setPipelineStage(3);
+      renderPlayerTab();
+      renderDemoBooks();
+      lucide.createIcons();
+    }
+
+    window.addEventListener('DOMContentLoaded', init);
+  </script>
+</body>
+</html>

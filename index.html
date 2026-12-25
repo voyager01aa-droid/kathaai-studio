@@ -68,7 +68,7 @@
         <div class="min-w-0">
           <div class="flex items-center gap-2">
             <h1 class="text-base sm:text-lg font-bold tracking-tight text-white truncate">KathaAI Studio</h1>
-            <span class="hidden sm:inline-block text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Human AI Voices</span>
+            <span class="hidden sm:inline-block text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">v2.2 • Human AI</span>
           </div>
           <p class="text-[11px] text-slate-400 truncate">100% Free Multi-Voice Audiobook &amp; Comic Reader</p>
         </div>
@@ -153,6 +153,9 @@
           <span id="pageIndicator" class="text-xs font-semibold text-slate-300 px-1.5">1 / 2</span>
           <button id="nextPageBtn" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200 disabled:opacity-40 transition flex items-center gap-1">
             Next <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
+          </button>
+          <button id="translateNowBtn" title="Force translate current page" class="px-2.5 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-xs font-semibold text-emerald-300 transition flex items-center gap-1">
+            <i data-lucide="languages" class="w-3.5 h-3.5"></i> Translate
           </button>
           <button id="sfxToggleBtn" title="Toggle Comic Sound Effects" class="px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/30 text-xs font-semibold text-amber-300 transition flex items-center gap-1">
             <i data-lucide="zap" class="w-3.5 h-3.5"></i> <span id="sfxLabel">SFX On</span>
@@ -925,7 +928,20 @@ Meera (female, thought): Lagta hai koi hamara peecha kar raha hai!' class="w-ful
           const sentences = rl.split(/(?<=[.!?।])\s+/);
           let cur = '';
           sentences.forEach(s => {
-            if (cur && (cur.length + s.length + 1) > 340) {
+            if (s.length > 340) {
+              if (cur.trim()) { lines.push(cur.trim()); cur = ''; }
+              const words = s.split(/\s+/);
+              let wcur = '';
+              words.forEach(w => {
+                if (wcur && (wcur.length + w.length + 1) > 320) {
+                  lines.push(wcur.trim());
+                  wcur = w;
+                } else {
+                  wcur = wcur ? (wcur + ' ' + w) : w;
+                }
+              });
+              if (wcur.trim()) lines.push(wcur.trim());
+            } else if (cur && (cur.length + s.length + 1) > 340) {
               lines.push(cur.trim());
               cur = s;
             } else {
@@ -1115,8 +1131,12 @@ Meera (female, thought): Lagta hai koi hamara peecha kar raha hai!' class="w-ful
         const data = await res.json();
         if (Array.isArray(data.lines) && data.lines.length === lines.length) {
           lines.forEach((l, i) => {
-            if (l.type !== 'sfx' && data.lines[i]) l.text = data.lines[i]; l._translatedTo = targetLang;
+            if (l.type !== 'sfx' && data.lines[i]) l.text = data.lines[i];
+            l._translatedTo = data.engine === 'failed' ? 'failed' : targetLang;
           });
+          if (data.engine === 'failed') {
+            showToast('Translate server busy tha — Translate button dubara dabakar try karein.');
+          }
         }
       } catch (err) {
         showToast('Translation fallback: ' + err.message);
@@ -1718,6 +1738,19 @@ Meera (female, thought): Lagta hai koi hamara peecha kar raha hai!' class="w-ful
 
     document.getElementById('prevPageBtn').addEventListener('click', () => changePage(state.currentPageIndex - 1));
     document.getElementById('nextPageBtn').addEventListener('click', () => changePage(state.currentPageIndex + 1));
+    document.getElementById('translateNowBtn').addEventListener('click', async () => {
+      stopPlayback();
+      const book = getCurrentBook();
+      const lines = getCurrentPageLines();
+      lines.forEach(l => { l._translatedTo = null; });
+      const target = state.speakLang === 'original' ? 'hi' : state.speakLang;
+      state.speakLang = target;
+      document.getElementById('outputLangSelect').value = target;
+      await translateLinesIfNeeded(lines, target);
+      retuneVoicesForTargetLang(book, target);
+      renderPlayerTab();
+      showToast(target === 'hi' ? 'Page Hindi mein translate ho gaya!' : 'Page English mein translate ho gaya!');
+    });
 
     document.getElementById('bookmarkBtn').addEventListener('click', () => {
       const bm = {

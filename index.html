@@ -80,10 +80,10 @@
           <option value="rain">BG: Rain</option>
           <option value="suspense">BG: Suspense</option>
         </select>
-        <select id="outputLangSelect" aria-label="OCR & Voice Language" class="bg-slate-800/90 border border-slate-700 text-[11px] sm:text-xs font-medium text-slate-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-amber-500/50">
-          <option value="hin+eng">Hindi + Eng</option>
-          <option value="hin">Hindi (हिंदी)</option>
-          <option value="eng">English</option>
+        <select id="outputLangSelect" aria-label="Voice & Translation Language" class="bg-slate-800/90 border border-emerald-500/40 text-[11px] sm:text-xs font-semibold text-emerald-300 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-emerald-500/50">
+          <option value="hi">Speak: Hindi (Auto-Translate)</option>
+          <option value="original">Speak: Original Lang</option>
+          <option value="en">Speak: English (Auto-Translate)</option>
         </select>
       </div>
     </div>
@@ -474,6 +474,7 @@ Meera (female, thought): Lagta hai koi hamara peecha kar raha hai!' class="w-ful
       isPlaying: false,
       globalSpeed: 1.0,
       ocrLang: 'hin+eng',
+      speakLang: 'hi',
       contentMode: 'auto',
       sfxEnabled: true,
       ambienceMode: 'off',
@@ -914,7 +915,26 @@ Meera (female, thought): Lagta hai koi hamara peecha kar raha hai!' class="w-ful
 
     // --- SMART LOCAL DIALOGUE & COMIC PARSER ---
     function parseTextLocallyToScript(rawText) {
-      const lines = rawText.split(/\n+/).map(l => l.trim()).filter(Boolean);
+      const rawLines = rawText.split(/\n+/).map(l => l.trim()).filter(Boolean);
+      // Split long PDF blocks (no newlines) into clean 2-3 sentence lines (~320 chars) for fast translation & TTS
+      const lines = [];
+      rawLines.forEach(rl => {
+        if (rl.length <= 340) {
+          lines.push(rl);
+        } else {
+          const sentences = rl.split(/(?<=[.!?।])\s+/);
+          let cur = '';
+          sentences.forEach(s => {
+            if (cur && (cur.length + s.length + 1) > 340) {
+              lines.push(cur.trim());
+              cur = s;
+            } else {
+              cur = cur ? (cur + ' ' + s) : s;
+            }
+          });
+          if (cur.trim()) lines.push(cur.trim());
+        }
+      });
       const script = [];
       let currentPanel = null;
 
@@ -1042,7 +1062,7 @@ Meera (female, thought): Lagta hai koi hamara peecha kar raha hai!' class="w-ful
         text: line.text,
         voice,
         gender: line.gender || 'male',
-        lang: (bookLang || 'hi').toLowerCase().startsWith('en') ? 'en' : 'hi',
+        lang: state.speakLang === 'en' ? 'en' : state.speakLang === 'hi' ? 'hi' : ((bookLang || 'hi').toLowerCase().startsWith('en') ? 'en' : 'hi'),
         rate: rateStr,
         pitch: pitchStr
       });
@@ -1067,6 +1087,52 @@ Meera (female, thought): Lagta hai koi hamara peecha kar raha hai!' class="w-ful
       const book = getCurrentBook();
       const cfg = state.characterVoiceMap[book.id]?.[nextLine.speaker || 'Narrator'] || {};
       fetchEdgeAudioBlob(nextLine, cfg, book.lang).catch(() => {});
+    }
+
+    
+    // --- FREE AUTO-TRANSLATION VIA BUILT-IN /translate ENDPOINT (ZERO API KEY!) ---
+    async function translateLinesIfNeeded(lines, targetLang) {
+      if (!lines || !lines.length) return lines;
+      lines.forEach(l => { if (l.originalText === undefined) l.originalText = l.text; });
+
+      if (targetLang === 'original') {
+        lines.forEach(l => { l.text = l.originalText; l._translatedTo = 'original'; });
+        return lines;
+      }
+
+      // Skip if this page is already translated to targetLang
+      if (lines.every(l => l._translatedTo === targetLang)) return lines;
+
+      const textsToTranslate = lines.map(l => l.originalText);
+      try {
+        setProcessing(true, targetLang === 'hi' ? 'English/Text ko Hindi mein translate kiya ja raha hai...' : 'Text ko English mein translate kiya ja raha hai...', 65);
+        const res = await fetch('/translate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ lines: textsToTranslate, target: targetLang })
+        });
+        if (!res.ok) throw new Error('Translate HTTP ' + res.status);
+        const data = await res.json();
+        if (Array.isArray(data.lines) && data.lines.length === lines.length) {
+          lines.forEach((l, i) => {
+            if (l.type !== 'sfx' && data.lines[i]) l.text = data.lines[i]; l._translatedTo = targetLang;
+          });
+        }
+      } catch (err) {
+        showToast('Translation fallback: ' + err.message);
+      } finally {
+        setProcessing(false);
+      }
+      return lines;
+    }
+
+    function retuneVoicesForTargetLang(book, targetLang) {
+      if (!book || !state.characterVoiceMap[book.id]) return;
+      const map = state.characterVoiceMap[book.id];
+      const langHint = targetLang === 'hi' ? 'Hindi' : targetLang === 'en' ? 'English' : book.lang;
+      Object.entries(map).forEach(([speaker, cfg]) => {
+        cfg.edgeVoice = pickDefaultEdgeVoice(cfg.gender, langHint, speaker, cfg.colorIdx || 0);
+      });
     }
 
     function stopPlayback() {
@@ -1229,8 +1295,12 @@ Meera (female, thought): Lagta hai koi hamara peecha kar raha hai!' class="w-ful
           script = parseTextLocallyToScript(extractedText);
         }
 
+        await translateLinesIfNeeded(script, state.speakLang);
         book.pages[idx] = script;
+        if (state.speakLang === 'hi') book.lang = 'Hindi';
+        else if (state.speakLang === 'en') book.lang = 'English';
         ensureCharacterVoiceMap(book);
+        retuneVoicesForTargetLang(book, state.speakLang);
         setPipelineStage(3);
       } catch (err) {
         showToast('PDF page error: ' + err.message);
@@ -1249,6 +1319,9 @@ Meera (female, thought): Lagta hai koi hamara peecha kar raha hai!' class="w-ful
 
       if (book.isPdf && state.activePdfDoc && (!book.pages[newPageIndex] || !book.pages[newPageIndex].length)) {
         await loadPdfPage(newPageIndex + 1);
+      } else if (book.pages[newPageIndex] && book.pages[newPageIndex].length) {
+        await translateLinesIfNeeded(book.pages[newPageIndex], state.speakLang);
+        retuneVoicesForTargetLang(book, state.speakLang);
       }
 
       renderPlayerTab();
@@ -1680,9 +1753,15 @@ Meera (female, thought): Lagta hai koi hamara peecha kar raha hai!' class="w-ful
       showToast('JSON copy ho gaya!');
     }
 
-    document.getElementById('outputLangSelect').addEventListener('change', (e) => {
-      state.ocrLang = e.target.value;
-      showToast('OCR & Language: ' + e.target.options[e.target.selectedIndex].text);
+    document.getElementById('outputLangSelect').addEventListener('change', async (e) => {
+      stopPlayback();
+      state.speakLang = e.target.value;
+      const book = getCurrentBook();
+      const lines = getCurrentPageLines();
+      await translateLinesIfNeeded(lines, state.speakLang);
+      retuneVoicesForTargetLang(book, state.speakLang);
+      renderPlayerTab();
+      showToast('Language updated: ' + e.target.options[e.target.selectedIndex].text);
     });
 
     // PDF Upload Handler
@@ -1759,6 +1838,7 @@ Meera (female, thought): Lagta hai koi hamara peecha kar raha hai!' class="w-ful
       try {
         const isComicMode = state.contentMode === 'comic' || state.contentMode === 'manga';
         const script = await runBuiltInOCR(state.uploadedImageDataUrl, isComicMode);
+        await translateLinesIfNeeded(script, state.speakLang);
         const isComic = isComicMode || script.some(l => l.panel || l.type === 'sfx');
         const newBook = {
           id: 'img-' + Date.now(),
@@ -1785,7 +1865,7 @@ Meera (female, thought): Lagta hai koi hamara peecha kar raha hai!' class="w-ful
     });
 
     // Direct Text / Comic Script Paste Conversion
-    document.getElementById('convertTextBtn').addEventListener('click', () => {
+    document.getElementById('convertTextBtn').addEventListener('click', async () => {
       const rawText = document.getElementById('customTextInput').value.trim();
       if (!rawText) {
         showToast('Pehle koi story ya comic script paste karein.');
@@ -1797,6 +1877,7 @@ Meera (female, thought): Lagta hai koi hamara peecha kar raha hai!' class="w-ful
       setPipelineStage(2);
 
       const script = parseTextLocallyToScript(rawText);
+      await translateLinesIfNeeded(script, state.speakLang);
       const isComic = script.some(l => l.panel || l.type === 'sfx' || l.type === 'thought');
       const newBook = {
         id: 'txt-' + Date.now(),
